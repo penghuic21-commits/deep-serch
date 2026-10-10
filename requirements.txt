@@ -1,0 +1,9 @@
+# Web 框架
+fastapi
+
+# ASGI 服务器，支持热重载
+uvicorn[standard]
+
+# 配置管理
+pydantic-settings
+python-dotenv

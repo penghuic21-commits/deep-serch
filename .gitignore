@@ -1,0 +1,38 @@
+# Python 缓存文件
+__pycache__/
+*.py[cod]
+
+# Python 虚拟环境
+.venv/
+venv/
+env/
+.conda/
+
+# 环境变量及敏感配置
+.env
+.env.*
+!.env.example
+
+# 测试与代码检查缓存
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# 日志文件
+*.log
+logs/
+
+# PyCharm 配置
+.idea/
+*.iml
+
+# 构建产物
+build/
+dist/
+*.egg-info/
+
+# 操作系统文件
+.DS_Store
+Thumbs.db
