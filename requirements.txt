@@ -7,3 +7,5 @@ uvicorn[standard]
 # 配置管理
 pydantic-settings
 python-dotenv
+
+httpx
