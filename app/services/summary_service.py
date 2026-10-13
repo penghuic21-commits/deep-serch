@@ -1,5 +1,5 @@
 import json
-
+from app.services.evidence_verifier import verify_evidence
 from pydantic import BaseModel, Field
 
 from app.services.llm import get_chat_model
@@ -64,8 +64,8 @@ async def summarize_source(source: dict[str, str]) -> dict:
     # 异步调用模型，返回经过结构校验的结果
     result = await model.ainvoke(prompt)
 
-    # 来源链接由程序保留，不让模型自行生成
-    return {
+    # 整理大模型生成的摘要和证据
+    summary = {
         "title": title,
         "url": url,
         "summary": result.summary,
@@ -74,3 +74,6 @@ async def summarize_source(source: dict[str, str]) -> dict:
             for point in result.evidence_points
         ],
     }
+
+    # 自动校验每条证据是否存在于网页原文
+    return verify_evidence(summary, content)
