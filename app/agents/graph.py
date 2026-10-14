@@ -1,51 +1,52 @@
-from langgraph.graph import StateGraph,END, START
+from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
 
+from app.agents.state import ResearchState
 from app.agents.planner import planner_node
 from app.agents.researcher import researcher_node
-from app.agents.state import ResearchState
+from app.agents.writer import writer_node
 
 
-def dispatch_research(state:ResearchState)->list[Send]:
-    """将 Planner 拆分的子问题分发给多个 Researcher。"""
+def dispatch_research(state: ResearchState) -> list[Send]:
+    """将子问题分发给多个 Researcher。"""
 
-    # 获取 Planner 生成的子问题列表
-    questions=state.get("sub_questions", [])
+    questions = state.get("sub_questions", [])
 
     if not questions:
-        raise ValueError("Planner没有生成有效的调研子问题")
+        raise ValueError("Planner 没有生成有效的调研子问题")
 
-    # 每个 Send 创建一个独立的 Researcher 调用
-    # LangGraph 会并行执行这些调用
+    # 为每个子问题创建一个 Researcher 任务
     return [
-        Send(
-            "researcher",
-            {"research_question": question},
-        )
+        Send("researcher", {"research_question": question})
         for question in questions
     ]
 
-def build_research_graph():
-    """构建 Planner + 并行 Researcher 工作流。"""
 
-    # 创建以 ResearchState 为共享状态的工作流
+def build_research_graph():
+    """构建 Planner、Researcher 和 Writer 工作流。"""
+
+    # 创建共享状态工作流
     workflow = StateGraph(ResearchState)
 
-    #注册节点
-    workflow.add_node("planner",planner_node)
-    workflow.add_node("researcher",researcher_node)
+    # 注册三个节点
+    workflow.add_node("planner", planner_node)
+    workflow.add_node("researcher", researcher_node)
+    workflow.add_node("writer", writer_node)
 
-    #工作流从Planner开始
+    # 工作流入口
     workflow.add_edge(START, "planner")
 
-    #Planner执行完成后，动态分发并行调研任务
+    # Planner 拆分任务，并行分发给 Researcher
     workflow.add_conditional_edges(
         "planner",
-        dispatch_research
+        dispatch_research,
     )
 
-    #Researcher完成后结束本轮工作流
-    workflow.add_edge("researcher", END)
+    # 等待并行 Researcher 完成后，生成最终报告
+    workflow.add_edge("researcher", "writer")
 
-    #compile()将图定义编译成可执行工作流
+    # Writer 完成后结束工作流
+    workflow.add_edge("writer", END)
+
+    # 编译并返回可执行工作流
     return workflow.compile()
