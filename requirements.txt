@@ -11,3 +11,6 @@ python-dotenv
 httpx
 trafilatura
 langchain-openai
+
+# Agent 工作流编排框架
+langgraph
