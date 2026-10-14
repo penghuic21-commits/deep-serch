@@ -27,20 +27,24 @@ async def collect_evidence(
     max_results: int = 5,
     max_pages: int = 3,
 ) -> list[dict]:
-    """搜索网页并收集正文证据。"""
+    """搜索网页，并尽量收集指定数量的有效正文。"""
 
-    # 第一步：搜索相关网页
+    # 第一步：搜索网页
     results = await search_web(
         query=query,
         max_results=max_results,
     )
 
-    # 第二步：并发读取前 max_pages 个网页
-    tasks = [
-        _read_source(item)
-        for item in results[:max_pages]
-    ]
+    # 第二步：尝试读取所有搜索结果
+    # 某些网站可能返回 403，_read_source 会捕获异常并返回 None
+    tasks = [_read_source(item) for item in results]
     pages = await asyncio.gather(*tasks)
 
     # 第三步：过滤读取失败的网页
-    return [page for page in pages if page is not None]
+    valid_pages = [
+        page for page in pages
+        if page is not None
+    ]
+
+    # 第四步：只保留需要的有效网页
+    return valid_pages[:max_pages]
