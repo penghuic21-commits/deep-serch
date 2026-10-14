@@ -26,3 +26,6 @@ class ResearchState(TypedDict, total=False):
 
     # 当前补充调研的轮数
     revision_count: int
+
+    # 当前 Researcher 需要调研的子问题
+    research_question: str
