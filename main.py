@@ -1,7 +1,10 @@
 import asyncio
 import sys
 from contextlib import asynccontextmanager
+from uuid import uuid4
 
+from fastapi import HTTPException
+from pydantic import BaseModel, Field
 from fastapi import FastAPI
 
 from app.agents.graph import build_research_graph
@@ -26,6 +29,14 @@ async def lifespan(app: FastAPI):
 
         yield
 
+class ResearchRequest(BaseModel):
+    """调研请求参数"""
+    topic: str=Field(
+        min_length=5,
+        max_length=500,
+        description="需要调研的主题"
+    )
+
 
 # 创建 FastAPI 应用实例
 app = FastAPI(
@@ -44,6 +55,39 @@ def health_check():
         "message": "Deep Research API is running",
     }
 
+@app.post("/research")
+async def create_research(request: ResearchRequest):
+    """创建并执行调研任务"""
+    # 为本次任务生成唯一 ID，用于 LangGraph 状态持久化
+    thread_id=str(uuid4())
 
+    # LangGraph 使用 thread_id 标识需要保存和恢复的任务状态
+    config={
+        "configurable":{
+            "thread_id": thread_id,
+        }
+    }
 
+    try:
+        # 调用多 Agent 工作流
+        result=await app.state.research_graph.ainvoke(
+            {
+                "topic": request.topic,
+                "evidence": [],
+                "revision_count": 0,
+            },
+            config=config
+        )
+    except Exception as exc:
+        # 保留服务端异常信息，方便排查问题
+        raise HTTPException(
+            status_code=500,
+            detail="调研任务执行失败，请检查服务端日志",
+        ) from exc
+
+    return {
+        "thread_id": thread_id,
+        "topic": request.topic,
+        "report": result.get("report", ""),
+    }
 
