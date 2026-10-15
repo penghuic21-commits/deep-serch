@@ -14,3 +14,7 @@ langchain-openai
 
 # Agent 工作流编排框架
 langgraph
+
+# LangGraph PostgreSQL 状态持久化
+langgraph-checkpoint-postgres
+psycopg[binary,pool]
