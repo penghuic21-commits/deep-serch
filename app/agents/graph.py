@@ -66,7 +66,7 @@ def dispatch_missing_questions(state: ResearchState) -> list[Send]:
     ]
 
 
-def build_research_graph():
+def build_research_graph(checkpointer=None):
     """构建包含补充调研循环的多 Agent 工作流。"""
 
     workflow = StateGraph(ResearchState)
@@ -109,4 +109,4 @@ def build_research_graph():
     # Writer 生成最终报告后结束
     workflow.add_edge("writer", END)
 
-    return workflow.compile()
+    return workflow.compile(checkpointer=checkpointer)
