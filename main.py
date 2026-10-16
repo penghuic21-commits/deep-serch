@@ -91,3 +91,48 @@ async def create_research(request: ResearchRequest):
         "report": result.get("report", ""),
     }
 
+@app.post("/research/{thread_id}/resume")
+async def resume_research(thread_id: str):
+    """从已保存的状态恢复调研任务"""
+    graph=app.state.research_graph
+    
+    # 使用原任务ID定位PostgreSQL中保存的状态
+    config={
+        "configurable":{
+            "thread_id": thread_id,
+        }
+    }
+
+    #读取任务最近一次保存的状态
+    snapshot=await graph.aget_state(config=config)
+
+    #不存在已保存的状态
+    if not snapshot.values:
+        raise HTTPException(
+            status_code=404,
+            detail="未找到该任务的保存状态"
+        )
+
+    #没有待执行节点，说明任务已经完成
+    if not snapshot.next:
+        raise HTTPException(
+            status_code=409,
+            detail="该任务已完成或没有待恢复的节点"
+        )
+
+    try:
+        #使用None从已有检查点继续执行，而不是重新提交主题
+        result=await graph.ainoke(None,config=config)
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="任务恢复失败，请检查服务端日志",
+        ) from exc
+
+    return{
+        "thread_id": thread_id,
+        "report": result.get("report", ""),
+    }
+
+
