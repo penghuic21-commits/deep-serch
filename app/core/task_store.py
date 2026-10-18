@@ -69,21 +69,65 @@ async def update_task_status(
         )
 
 
-async def complete_task(thread_id: str, report: str):
-    """保存报告，并将任务标记为完成。"""
-    async with await AsyncConnection.connect(
-        get_postgres_uri()
-    ) as conn:
+async def complete_task(
+    thread_id: str,
+    report: str,
+    citation_verification: dict | None = None,
+):
+    """保存调研报告和引用校验结果。"""
+    from psycopg.types.json import Jsonb
+
+    # 将 Python 字典转换为 PostgreSQL 的 JSONB 格式
+    verification = (
+        Jsonb(citation_verification)
+        if citation_verification is not None
+        else None
+    )
+
+    async with await AsyncConnection.connect(get_postgres_uri()) as conn:
         await conn.execute(
             """
             UPDATE research_tasks
             SET status = 'completed',
                 report = %s,
+                citation_verification = %s,
                 error = NULL,
                 updated_at = NOW()
             WHERE thread_id = %s
             """,
-            (report, thread_id),
+            (report, verification, thread_id),
         )
+
+async def get_unfinished_tasks()->list[dict]:
+    """查询等待执行或执行中断的任务"""
+    async with await AsyncConnection.connect(
+        get_postgres_uri(),
+        row_factory=dict_row,
+    ) as conn:
+        cursor = await conn.execute(
+            """
+            SELECT thread_id, topic, status
+            FROM research_tasks
+            WHERE status IN ('pending', 'running')
+            ORDER BY created_at ASC
+            """
+        )
+
+        # 返回任务列表，每条记录都是一个字典
+        return await cursor.fetchall()
+
+async def reset_running_tasks()->int:
+    """将服务异常退出后遗留的运行中任务重置为等待状态"""
+    async with await AsyncConnection.connect(
+        get_postgres_uri()
+    )as conn:
+        cursor=await conn.execute(
+            """
+            UPDATE research_tasks
+            SET status='pending', updated_at=NOW()
+            WHERE status='running'"""
+        )
+
+        return cursor.rowcount
 
 

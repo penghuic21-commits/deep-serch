@@ -98,3 +98,5 @@ class ResearchState(TypedDict, total=False):
 
     # 当前补充调研的轮数
     revision_count: int
+
+    citation_verification: dict

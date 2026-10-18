@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS research_tasks (
     -- 最终生成的调研报告
     report TEXT,
 
+    citation_verification JSONB,
+
     -- 任务失败时记录的错误信息
     error TEXT,
 

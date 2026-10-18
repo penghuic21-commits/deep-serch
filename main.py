@@ -7,6 +7,8 @@ from app.core.task_store import (
     get_task,
     update_task_status,
     complete_task,
+    get_unfinished_tasks,
+    reset_running_tasks,
 )
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
@@ -31,9 +33,42 @@ async def lifespan(app: FastAPI):
             checkpointer=checkpointer
         )
         print("Deep Research工作流初始化成功")
-        # 暂时在内存中记录任务状态
+        # 初始化内存中的任务记录
         app.state.research_tasks = {}
-        yield
+
+        # 将上次服务退出时遗留的运行中任务重置为等待状态
+        reset_count = await reset_running_tasks()
+        print(f"已重置 {reset_count} 个遗留任务")
+
+        # 从 PostgreSQL 读取未完成的任务
+        unfinished_tasks = await get_unfinished_tasks()
+
+        for task in unfinished_tasks:
+            thread_id=task["thread_id"]
+
+            #将数据库中的任务信息恢复到内存
+            app.state.research_tasks[thread_id] = {
+                "topic": task["topic"],
+                "status": task["status"],
+            }
+
+        print(f"已加载 {len(unfinished_tasks)} 个未完成的调研任务")
+
+        #保存后台任务引用，便于服务关闭时统一管理
+        app.state.recovery_tasks=[]
+
+        for task in unfinished_tasks:
+            recovery_task=asyncio.create_task(
+                run_recovered_task(task["thread_id"], task["topic"])
+            )
+            app.state.recovery_tasks.append(recovery_task)
+
+        try:
+            #保持服务运行
+            yield
+        finally:
+            await cancel_recovery_tasks(app.state.recovery_tasks)
+            print("后台恢复任务已清理")
 
 class ResearchRequest(BaseModel):
     """调研请求参数"""
@@ -45,7 +80,7 @@ class ResearchRequest(BaseModel):
 
 async def run_research_task(thread_id: str, topic: str):
     """在后台执行调研任务"""
-    tasks = app.state.research_graph
+    tasks = app.state.research_tasks
     # 更新内存和数据库中的任务状态
     tasks[thread_id]["status"] = "running"
     await update_task_status(thread_id, "running")
@@ -69,7 +104,11 @@ async def run_research_task(thread_id: str, topic: str):
 
         # 保存报告到数据库
         report = result.get("report", "")
-        await complete_task(thread_id, report)
+        await complete_task(
+            thread_id,
+            result["report"],
+            result.get("citation_verification"),
+        )
 
         # 更新内存中的任务记录
         tasks[thread_id]["status"] = "completed"
@@ -91,6 +130,96 @@ async def run_research_task(thread_id: str, topic: str):
         # 将失败状态同步到 PostgreSQL
 
         await update_task_status(thread_id, "failed", error)
+
+async def run_recovered_task(thread_id: str, topic: str):
+    """服务重启后恢复未完成的调研任务"""
+    config={
+        "configurable": {
+            "thread_id": thread_id,
+        }
+    }
+    graph=app.state.research_graph
+
+    try:
+        await update_task_status(thread_id, "running")
+
+        # 检查该任务是否存在可恢复的LangGraph检查点
+        snapshot=await graph.aget_state(config)
+
+        if snapshot.values and snapshot.next:
+            # 存在未完成的执行状态，从检查点继续
+            result=await graph.ainvoke(None,config=config)
+        else:
+            # 没有可恢复的执行状态，从头开始
+            result=await graph.ainvoke(
+                {
+                    "topic": topic,
+                    "evidence": [],
+                    "revision_count": 0,
+                },
+                config=config
+            )
+
+        # 保存调研报告
+        await complete_task(
+            thread_id,
+            result["report"],
+            result.get("citation_verification"),
+        )
+
+        # 更新内存中的任务记录
+        task = app.state.research_tasks[thread_id]
+        task["status"] = "completed"
+        task["report"] = result["report"]
+        task["citation_verification"] = result.get("citation_verification")
+
+
+    except asyncio.CancelledError:
+
+        # 服务关闭导致任务取消，将状态恢复为等待执行
+
+        try:
+
+            await update_task_status(thread_id, "pending")
+
+        except Exception as e:
+
+            print(f"重置任务状态失败: {thread_id}，原因: {e}")
+
+        finally:
+
+            app.state.research_tasks[thread_id]["status"] = "pending"
+
+        print(f"恢复任务已取消，等待下次执行: {thread_id}")
+
+        raise
+
+
+    except Exception as e:
+
+        # 普通异常仍然标记为失败
+
+        await update_task_status(thread_id, "failed", str(e))
+
+        app.state.research_tasks[thread_id]["status"] = "failed"
+
+        print(f"恢复调研任务 {thread_id} 失败: {e}")
+
+async def cancel_recovery_tasks(tasks:list[asyncio.Task])->None:
+    """取消未完成的恢复任务，并等待它们结束"""
+
+    # 取消所有尚未结束任务
+    for task in tasks:
+        if not task.done():
+            task.cancel()
+
+    # 等待任务结束，避免遗留后台协程
+    if tasks:
+        await asyncio.gather(
+            *tasks,
+            return_exceptions=True
+        )
+
 
 async def run_resume_task(thread_id: str):
     """从 PostgreSQL 检查点恢复调研任务。"""
@@ -117,7 +246,11 @@ async def run_resume_task(thread_id: str):
 
         # 保存调研报告和完成状态
         report = result.get("report", "")
-        await complete_task(thread_id, report)
+        await complete_task(
+            thread_id,
+            result["report"],
+            result.get("citation_verification"),
+        )
 
         tasks[thread_id]["status"] = "completed"
         tasks[thread_id]["report"] = report

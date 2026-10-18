@@ -1,6 +1,6 @@
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
-
+from app.agents.citation_verifier import verify_citations
 from app.agents.state import ResearchState
 from app.agents.planner import planner_node
 from app.agents.researcher import researcher_node
@@ -65,6 +65,23 @@ def dispatch_missing_questions(state: ResearchState) -> list[Send]:
         for question in missing_points
     ]
 
+async def citation_verifier_node(state:ResearchState)->dict:
+    """校验最终报告中的引用是否得到证据支持"""
+
+    result =await verify_citations(
+        report=state["report"],
+        evidence=state["evidence"],
+    )
+
+    # 将校验结果转换为字典，便于存入工作流状态
+    verification = result.model_dump()
+
+    print(
+        f"引用校验完成：通过={result.passed}，"
+        f"问题数量={len(result.issues)}"
+    )
+
+    return {"citation_verification": verification}
 
 def build_research_graph(checkpointer=None):
     """构建包含补充调研循环的多 Agent 工作流。"""
@@ -77,6 +94,10 @@ def build_research_graph(checkpointer=None):
     workflow.add_node("critic", critic_node)
     workflow.add_node("prepare_revision", prepare_revision_node)
     workflow.add_node("writer", writer_node)
+    workflow.add_node(
+        "citation_verifier",
+        citation_verifier_node,
+    )
 
     # 工作流入口：规划调研任务
     workflow.add_edge(START, "planner")
@@ -106,7 +127,7 @@ def build_research_graph(checkpointer=None):
         dispatch_missing_questions,
     )
 
-    # Writer 生成最终报告后结束
-    workflow.add_edge("writer", END)
+    workflow.add_edge("writer", "citation_verifier")
+    workflow.add_edge("citation_verifier", END)
 
     return workflow.compile(checkpointer=checkpointer)
