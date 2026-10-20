@@ -73,14 +73,21 @@ async def complete_task(
     thread_id: str,
     report: str,
     citation_verification: dict | None = None,
+    token_usage: dict | None = None,
 ):
-    """保存调研报告和引用校验结果。"""
+    """保存调研报告、引用校验结果和 Token 使用量。"""
     from psycopg.types.json import Jsonb
 
-    # 将 Python 字典转换为 PostgreSQL 的 JSONB 格式
+    # 将 Python 字典转换为 PostgreSQL JSONB 格式
     verification = (
         Jsonb(citation_verification)
         if citation_verification is not None
+        else None
+    )
+
+    usage = (
+        Jsonb(token_usage)
+        if token_usage is not None
         else None
     )
 
@@ -91,11 +98,12 @@ async def complete_task(
             SET status = 'completed',
                 report = %s,
                 citation_verification = %s,
+                token_usage = COALESCE(%s, token_usage),
                 error = NULL,
                 updated_at = NOW()
             WHERE thread_id = %s
             """,
-            (report, verification, thread_id),
+            (report, verification, usage, thread_id),
         )
 
 async def get_unfinished_tasks()->list[dict]:

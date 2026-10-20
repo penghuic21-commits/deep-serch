@@ -16,6 +16,7 @@ from fastapi import FastAPI
 from fastapi import BackgroundTasks
 from app.agents.graph import build_research_graph
 from app.core.checkpointer import postgres_checkpointer
+from langchain_core.callbacks import UsageMetadataCallbackHandler
 
 
 # Windows 下使用 Psycopg 支持的事件循环
@@ -79,44 +80,71 @@ class ResearchRequest(BaseModel):
     )
 
 async def run_research_task(thread_id: str, topic: str):
-    """在后台执行调研任务"""
+    """在后台执行调研任务，并统计和保存 Token 使用量。"""
     tasks = app.state.research_tasks
+
+    # 创建 Token 统计回调
+    usage_callback = UsageMetadataCallbackHandler()
+
+    def collect_token_usage() -> dict:
+        """汇总各模型的 Token 使用量。"""
+        model_usage = usage_callback.usage_metadata
+
+        return {
+            "input_tokens": sum(
+                usage.get("input_tokens", 0)
+                for usage in model_usage.values()
+            ),
+            "output_tokens": sum(
+                usage.get("output_tokens", 0)
+                for usage in model_usage.values()
+            ),
+            "total_tokens": sum(
+                usage.get("total_tokens", 0)
+                for usage in model_usage.values()
+            ),
+            "by_model": model_usage,
+        }
+
     # 更新内存和数据库中的任务状态
     tasks[thread_id]["status"] = "running"
     await update_task_status(thread_id, "running")
 
     try:
-        # 使用原来的thread_id，保存工作流执行状态
+        # 使用原来的 thread_id 保存工作流执行状态
         config = {
             "configurable": {
                 "thread_id": thread_id,
-            }
+            },
+            "callbacks": [usage_callback],
         }
 
-        result=await app.state.research_graph.ainvoke(
+        result = await app.state.research_graph.ainvoke(
             {
                 "topic": topic,
                 "evidence": [],
                 "revision_count": 0,
             },
-            config=config
+            config=config,
         )
 
-        # 保存报告到数据库
+        # 工作流结束后，汇总本次 Token 使用量
+        token_usage = collect_token_usage()
+
+        # 保存报告、引用校验结果和 Token 使用量
         report = result.get("report", "")
         await complete_task(
             thread_id,
-            result["report"],
+            report,
             result.get("citation_verification"),
+            token_usage=token_usage,
         )
 
         # 更新内存中的任务记录
         tasks[thread_id]["status"] = "completed"
         tasks[thread_id]["report"] = report
 
-
     except Exception as exc:
-
         import logging
 
         logging.exception("调研任务执行失败：%s", thread_id)
@@ -124,12 +152,17 @@ async def run_research_task(thread_id: str, topic: str):
         error = f"任务执行失败，错误类型：{type(exc).__name__}"
 
         tasks[thread_id]["status"] = "failed"
-
         tasks[thread_id]["error"] = error
 
         # 将失败状态同步到 PostgreSQL
-
         await update_task_status(thread_id, "failed", error)
+
+    finally:
+        # 即使任务失败，也保留已经统计到的 Token 用量
+        token_usage = collect_token_usage()
+        tasks[thread_id]["token_usage"] = token_usage
+
+        print(f"调研任务 {thread_id} 的 Token 用量：{token_usage}")
 
 async def run_recovered_task(thread_id: str, topic: str):
     """服务重启后恢复未完成的调研任务"""

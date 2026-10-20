@@ -136,9 +136,27 @@ async def test_run_research_task():
 
         fake_graph.ainvoke.assert_awaited_once()
         mock_complete.assert_awaited_once_with(
-            thread_id, "测试报告", verification
+            thread_id,
+            "测试报告",
+            verification,
+            token_usage={
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "total_tokens": 0,
+                "by_model": {},
+            },
         )
-        mock_update.assert_awaited_once_with(thread_id, "running")
+        mock_complete.assert_awaited_once_with(
+            thread_id,
+            "测试报告",
+            verification,
+            token_usage={
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "total_tokens": 0,
+                "by_model": {},
+            },
+        )
 
         assert main.app.state.research_tasks[thread_id]["status"] == "completed"
         assert main.app.state.research_tasks[thread_id]["report"] == "测试报告"

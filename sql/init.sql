@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS research_tasks (
     -- 更新时间
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
+    token_usage JSONB
+
     -- 限制任务状态只能是以下四种
     CHECK (
         status IN ('pending', 'running', 'completed', 'failed')

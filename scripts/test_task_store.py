@@ -22,7 +22,7 @@ async def main():
         # 1. 测试创建任务
         await create_task(thread_id, topic)
 
-        # 2. 测试查询任务
+        # 2. 测试查询任务6
         task = await get_task(thread_id)
         assert task is not None
         assert task["topic"] == topic
@@ -54,12 +54,26 @@ async def main():
                 }
             ],
         }
+        # 模拟 Token 使用量
+        token_usage = {
+            "input_tokens": 1000,
+            "output_tokens": 500,
+            "total_tokens": 1500,
+            "by_model": {
+                "deepseek-flash": {
+                    "input_tokens": 1000,
+                    "output_tokens": 500,
+                    "total_tokens": 1500,
+                }
+            },
+        }
 
-        # 保存报告和引用校验结果
+        # 保存报告、引用校验结果和 Token 使用量
         await complete_task(
             thread_id,
-            report,  # 使用测试中原有的报告变量
+            report,
             verification,
+            token_usage=token_usage,
         )
 
         # 从数据库重新读取任务
@@ -73,6 +87,9 @@ async def main():
         assert task["report"] == report
         assert task["error"] is None
         print("保存报告：通过")
+        # 验证 Token 使用量已正确保存到数据库
+        assert task["token_usage"] == token_usage
+        print("保存 Token 使用量：通过")
 
     finally:
         # 清理本次测试产生的数据，避免污染业务表

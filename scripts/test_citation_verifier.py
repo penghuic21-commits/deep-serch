@@ -17,6 +17,8 @@ class FakeChatModel:
         return RunnableLambda(
             lambda _: schema(
                 passed=True,
+                total_claims=1,
+                supported_claims=1,
                 issues=[],
             )
         )
@@ -46,6 +48,8 @@ async def test_citation_verifier():
     assert isinstance(result, CitationVerificationResult)
     assert result.passed is True
     assert result.issues == []
+    assert result.total_claims == 1
+    assert result.supported_claims == 1
 
     print("引用校验模块测试通过")
 
