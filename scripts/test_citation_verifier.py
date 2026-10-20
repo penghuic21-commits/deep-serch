@@ -1,6 +1,6 @@
 import asyncio
 from unittest.mock import patch
-
+from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 
 from app.agents.citation_verifier import (
@@ -20,6 +20,17 @@ class FakeChatModel:
                 total_claims=1,
                 supported_claims=1,
                 issues=[],
+            )
+        )
+
+    async def ainvoke(self, prompt_value):
+        """模拟普通聊天模型，返回 JSON 格式的消息。"""
+        return AIMessage(
+            content=(
+                '{"passed": true, '
+                '"total_claims": 1, '
+                '"supported_claims": 1, '
+                '"issues": []}'
             )
         )
 
