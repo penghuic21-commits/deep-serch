@@ -50,5 +50,5 @@ async def researcher_node(state:ResearchState)->dict:
                 f"原因：{exc}"
             )
 
-        # 第三步：返回本节点收集到的证据
-        return {"evidence": evidence_list}
+    # 第三步：返回本节点收集到的证据
+    return {"evidence": evidence_list}

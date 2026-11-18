@@ -73,11 +73,11 @@ async def run_baseline_research(
         # ainvoke() 异步调用大模型
         response = await get_chat_model().ainvoke(prompt)
 
-        # 返回报告与来源，方便后续评测和引用展示
-        return {
-            "query": query,
-            "report": response.content,
-            "sources": summaries,
-        }
+    # 返回报告与来源，方便后续评测和引用展示
+    return {
+        "query": query,
+        "report": response.content,
+        "sources": summaries,
+    }
 
 
